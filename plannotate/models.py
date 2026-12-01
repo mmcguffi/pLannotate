@@ -1,6 +1,7 @@
 """Public domain models for annotated DNA constructs."""
 
 import logging
+import re
 from copy import deepcopy
 from dataclasses import KW_ONLY, dataclass, field, fields
 from datetime import date
@@ -81,6 +82,20 @@ def record_locus_name(record: SeqRecord, is_genbank: bool) -> str | None:
     if name in (UNKNOWN_RECORD_NAME, UNKNOWN_RECORD_ID):
         return None
     return name or None
+
+
+# Databases whose hit ids are accessions of a public resource, mapped to the INSDC
+# db_xref prefix and the shape of a valid accession. The pattern keeps a custom
+# database that reuses one of these names, but not its ids, from claiming them.
+_DB_XREFS = {
+    "swissprot": (
+        "UniProtKB/Swiss-Prot",
+        re.compile(
+            r"[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2}"
+        ),
+    ),
+    "Rfam": ("RFAM", re.compile(r"RF[0-9]{5}")),
+}
 
 
 @dataclass
@@ -167,6 +182,17 @@ class Feature:
         return _curation.origin_copy_number(self.database, str(self.sseqid))
 
     @property
+    def db_xref(self) -> str | None:
+        """Return the INSDC cross-reference of the database entry this hit matched."""
+        if self.database not in _DB_XREFS:
+            return None
+        prefix, accession = _DB_XREFS[self.database]
+        sseqid = str(self.sseqid).strip()
+        if not accession.fullmatch(sseqid):
+            return None
+        return f"{prefix}:{sseqid}"
+
+    @property
     def seqfeature(self) -> SeqFeature:
         """Return the GenBank representation of this annotation."""
         feature_type = self.feature_type.replace("origin of replication", "rep_origin")
@@ -190,6 +216,8 @@ class Feature:
                 "other": feature_type,
             }
         )
+        if db_xref := self.db_xref:
+            qualifiers["db_xref"] = db_xref
         # The subject range says which part of the database entry was matched. Search
         # adapters normalize it to nucleotide-equivalent coordinates, including for
         # translated DIAMOND hits, so partial-hit geometry is comparable by source.
