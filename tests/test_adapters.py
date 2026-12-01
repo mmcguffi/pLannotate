@@ -24,6 +24,27 @@ def test_external_search_failure_includes_tool_diagnostic(monkeypatch):
         common.run_command("cmscan query.fa", "cmscan")
 
 
+def test_external_search_runs_without_a_timeout_by_default(monkeypatch):
+    observed = {}
+    monkeypatch.delenv("PLANNOTATE_TOOL_TIMEOUT", raising=False)
+
+    def fake_run(arguments, **kwargs):
+        observed.update(kwargs)
+        return CompletedProcess(arguments, 0, "", "")
+
+    monkeypatch.setattr(common.subprocess, "run", fake_run)
+    common.run_command("cmscan query.fa", "cmscan")
+
+    assert observed["timeout"] is None
+
+
+def test_external_search_is_stopped_at_the_timeout(monkeypatch):
+    monkeypatch.setenv("PLANNOTATE_TOOL_TIMEOUT", "0.2")
+
+    with pytest.raises(RuntimeError, match="sleep timed out after 0.2 seconds"):
+        common.run_command("sleep 30", "sleep")
+
+
 def test_blast_reports_execution_and_hit_count(monkeypatch, tmp_path, caplog):
     observed = {}
     caplog.set_level(logging.DEBUG, logger="plannotate._tools")
