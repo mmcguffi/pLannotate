@@ -70,6 +70,7 @@ you only pull in what you need:
 | ------------ | ------------------------------- | -------------------------------------------------------- |
 | `plot`       | `plannotate[plot]`              | Bokeh, for interactive `--html` maps and notebook plots  |
 | `server`     | `plannotate[server]`            | Streamlit web app (`plannotate streamlit`), plus Bokeh   |
+| `api`        | `plannotate[api]`               | HTTP API (`POST /annotate`), served with gunicorn         |
 | `databases`  | `plannotate[databases]`         | Snakemake pipeline for rebuilding the database bundle     |
 | `test`       | `plannotate[test]`              | test suite dependencies                                  |
 | `lint`       | `plannotate[lint]`              | ruff, mypy, pyright, and other static-analysis tools     |
@@ -291,6 +292,56 @@ plannotate streamlit          # serves on http://localhost:8501
 
 Pass `-y/--yaml-file` to point the app at a custom database config, or
 `-p/--port` to change the port.
+
+### Web API
+
+The `api` extra adds a small HTTP API with one endpoint, `POST /annotate`. Send it a
+GenBank, FASTA or SnapGene (`.dna`) file and it returns the annotated GenBank file.
+The interactive docs are at `/docs`.
+
+The easiest way to run it is with Docker. The image includes BLAST, DIAMOND, Infernal
+and the databases:
+
+```bash
+docker build -t plannotate-api .
+docker run --rm -p 8000:8000 plannotate-api
+```
+
+The image is built for amd64 only, because bioconda has no arm64 build of BLAST 2.17.0.
+On an Apple Silicon Mac, build it with
+`docker buildx build --platform linux/amd64 -t plannotate-api --load .` and Docker
+runs it under emulation.
+
+To annotate a file:
+
+```bash
+curl -F "file=@plannotate/data/fastas/pUC19.fa" \
+  "http://localhost:8000/annotate?circular=true" -o pUC19.gbk
+```
+
+`circular=true` treats the sequence as circular (a GenBank file marked circular is
+treated as circular anyway), and `fast=true` runs the faster, lower-coverage search.
+
+You can change these settings with environment variables (`docker run -e ...`):
+
+| variable                  | default                   | what it does                                                  |
+| ------------------------- | ------------------------- | ------------------------------------------------------------- |
+| `PLANNOTATE_WORKERS`      | `2`                       | number of workers; each annotates one sequence at a time      |
+| `PLANNOTATE_CORES`        | `1`                       | cores each annotation uses                                    |
+| `MAX_SEQUENCE_LENGTH`     | `20000`                   | longest sequence accepted, in bp                              |
+| `PLANNOTATE_TIMEOUT`      | `300`                     | seconds before a worker stuck on a request is restarted       |
+| `PLANNOTATE_TOOL_TIMEOUT` | `PLANNOTATE_TIMEOUT - 30` | seconds a single BLAST, DIAMOND or Infernal run may take      |
+
+`PLANNOTATE_TOOL_TIMEOUT` also works with the command line tool, where it has no limit
+by default.
+
+To run the API without Docker, install the search tools and databases as above, then
+from the repository root:
+
+```bash
+pip install '.[api]'
+gunicorn plannotate.api:app -c gunicorn.conf.py
+```
 
 ### Rebuilding the databases
 

@@ -1,6 +1,7 @@
 """Execution and file helpers shared by external annotation tools."""
 
 import logging
+import os
 import shlex
 import subprocess
 from collections.abc import Iterator, Mapping, Sequence
@@ -28,14 +29,32 @@ def normalize_queries(sequence: "str | Mapping[str, str]") -> dict[str, str]:
     return dict(sequence)
 
 
+def _tool_timeout() -> float | None:
+    """Return the seconds an external tool may run, or None for no limit."""
+    value = os.environ.get("PLANNOTATE_TOOL_TIMEOUT", "").strip()
+    return float(value) if value else None
+
+
 def run_command(command: str | Sequence[str], tool: str) -> None:
-    """Run an external tool and include its diagnostic output in failures."""
+    """Run an external tool and include its diagnostic output in failures.
+
+    ``PLANNOTATE_TOOL_TIMEOUT`` (seconds) bounds each run; unset means no limit.
+    """
     arguments = shlex.split(command) if isinstance(command, str) else list(command)
     logger.debug("Executing %s command: %s", tool, shlex.join(arguments))
+    timeout = _tool_timeout()
     try:
-        result = subprocess.run(arguments, capture_output=True, text=True)
+        result = subprocess.run(
+            arguments,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
     except FileNotFoundError as exc:
         raise RuntimeError(f"{tool} is not installed or available on PATH") from exc
+    except subprocess.TimeoutExpired as exc:
+        # subprocess.run has already killed the tool, so nothing is left running
+        raise RuntimeError(f"{tool} timed out after {timeout:g} seconds") from exc
     if result.returncode != 0:
         diagnostic = result.stderr.strip() or result.stdout.strip() or "no output"
         raise RuntimeError(
