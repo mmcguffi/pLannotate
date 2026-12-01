@@ -182,6 +182,38 @@ def test_seqfeature_reports_the_matched_subject_range_and_traceback():
     assert qualifiers["btop"] == "50AG49"
 
 
+@pytest.mark.parametrize(
+    ("database", "sseqid", "expected"),
+    [
+        ("swissprot", "P00374", "UniProtKB/Swiss-Prot:P00374"),
+        ("swissprot", "A0A023GPI8", "UniProtKB/Swiss-Prot:A0A023GPI8"),
+        ("Rfam", "RF00001", "RFAM:RF00001"),
+    ],
+)
+def test_seqfeature_cross_references_a_public_accession(database, sseqid, expected):
+    feature = _feature(database=database, sseqid=sseqid)
+
+    assert feature.seqfeature.qualifiers["db_xref"] == expected
+
+
+@pytest.mark.parametrize(
+    ("database", "sseqid"),
+    [
+        # SnapGene and FPbase ids are names, not accessions INSDC knows
+        ("snapgene", "AmpR"),
+        ("fpbase", "egfp"),
+        # an Rfam model without an accession falls back to its name
+        ("Rfam", "5S rRNA"),
+        # a custom database that reuses a built-in name but not its ids
+        ("swissprot", "my_protein"),
+    ],
+)
+def test_seqfeature_omits_a_cross_reference_without_an_accession(database, sseqid):
+    feature = _feature(database=database, sseqid=sseqid)
+
+    assert "db_xref" not in feature.seqfeature.qualifiers
+
+
 def test_seqfeature_omits_an_empty_traceback():
     # Infernal reports covariance-model hits with no base-by-base traceback
     assert "btop" not in _feature(btop="").seqfeature.qualifiers
