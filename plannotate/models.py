@@ -1,7 +1,6 @@
 """Public domain models for annotated DNA constructs."""
 
 import logging
-import re
 from copy import deepcopy
 from dataclasses import KW_ONLY, dataclass, field, fields
 from datetime import date
@@ -40,7 +39,7 @@ _COLUMN_TO_FIELD = {
 }
 # Fields with dataclass defaults; absent columns fall back to those defaults. This is
 # what lets a CSV written by an older release still round-trip through Feature.
-_OPTIONAL_FIELDS = {"qstart_dup", "qend_dup", "btop", "structure"}
+_OPTIONAL_FIELDS = {"qstart_dup", "qend_dup", "btop", "structure", "db_xref"}
 # Biopython's placeholders for a SeqRecord created without a name or an id.
 UNKNOWN_RECORD_NAME = "<unknown name>"
 UNKNOWN_RECORD_ID = "<unknown id>"
@@ -84,20 +83,6 @@ def record_locus_name(record: SeqRecord, is_genbank: bool) -> str | None:
     return name or None
 
 
-# Databases whose hit ids are accessions of a public resource, mapped to the INSDC
-# db_xref prefix and the shape of a valid accession. The pattern keeps a custom
-# database that reuses one of these names, but not its ids, from claiming them.
-_DB_XREFS = {
-    "swissprot": (
-        "UniProtKB/Swiss-Prot",
-        re.compile(
-            r"[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2}"
-        ),
-    ),
-    "Rfam": ("RFAM", re.compile(r"RF[0-9]{5}")),
-}
-
-
 @dataclass
 class Feature:
     """A single database annotation on a DNA construct."""
@@ -132,6 +117,7 @@ class Feature:
     qend_dup: int | None = None
     btop: str = ""
     structure: str = ""
+    db_xref: str | None = None
 
     def __post_init__(self) -> None:
         if self.qstart_dup is None:
@@ -150,6 +136,8 @@ class Feature:
         self.structure = (
             "" if pd.isna(self.structure) else "".join(str(self.structure).split())
         )
+
+        self.db_xref = None if pd.isna(self.db_xref) else self.db_xref
 
     @property
     def is_forward_strand(self) -> bool:
@@ -182,17 +170,6 @@ class Feature:
         return _curation.origin_copy_number(self.database, str(self.sseqid))
 
     @property
-    def db_xref(self) -> str | None:
-        """Return the INSDC cross-reference of the database entry this hit matched."""
-        if self.database not in _DB_XREFS:
-            return None
-        prefix, accession = _DB_XREFS[self.database]
-        sseqid = str(self.sseqid).strip()
-        if not accession.fullmatch(sseqid):
-            return None
-        return f"{prefix}:{sseqid}"
-
-    @property
     def seqfeature(self) -> SeqFeature:
         """Return the GenBank representation of this annotation."""
         feature_type = self.feature_type.replace("origin of replication", "rep_origin")
@@ -216,8 +193,8 @@ class Feature:
                 "other": feature_type,
             }
         )
-        if db_xref := self.db_xref:
-            qualifiers["db_xref"] = db_xref
+        if self.db_xref:
+            qualifiers["db_xref"] = self.db_xref
         # The subject range says which part of the database entry was matched. Search
         # adapters normalize it to nucleotide-equivalent coordinates, including for
         # translated DIAMOND hits, so partial-hit geometry is comparable by source.

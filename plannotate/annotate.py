@@ -1,6 +1,7 @@
 """Collect, rank, and finalize annotations for a DNA sequence."""
 
 import logging
+import shlex
 from collections.abc import Mapping
 from functools import lru_cache, partial
 from pathlib import Path
@@ -21,6 +22,15 @@ logger = logging.getLogger(__name__)
 # the bulk of common engineered features. Fast mode skips the costly swissprot
 # and Rfam scans, which together account for nearly all annotation runtime.
 FAST_SOURCES = frozenset({"snapgene", "fpbase"})
+
+# Public accession formats for the corresponding packaged search indexes.
+_BUILTIN_DB_XREFS = {
+    ("swissprot", "diamond"): (
+        "UniProtKB/Swiss-Prot",
+        r"[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2}",
+    ),
+    ("Rfam", "infernal"): ("RFAM", r"RF[0-9]{5}"),
+}
 
 
 def _circular_search_query(query: str) -> str:
@@ -282,7 +292,27 @@ def _enrich_hits(
         # NaN; treat it as no penalty so it cannot poison the score downstream.
         priority_mod = enriched.pop("priority_mod").fillna(0)
         enriched["priority"] = (enriched["priority"] + priority_mod).astype(int)
+    if xref := _db_xref_format(source_name, source_config):
+        prefix, pattern = xref
+        ids = enriched["sseqid"].astype(str).str.strip()
+        enriched["db_xref"] = (prefix + ":" + ids).where(ids.str.fullmatch(pattern))
     return enriched
+
+
+def _db_xref_format(
+    source_name: str, source_config: dict[str, Any]
+) -> tuple[str, str] | None:
+    """Return a public accession format only for a packaged search index."""
+    if source_config.get("location") != "Default":
+        return None
+    method = str(source_config.get("method"))
+    xref = _BUILTIN_DB_XREFS.get((source_name, method))
+    if xref is not None and method == "diamond":
+        # DIAMOND accepts a second database argument after the configured path.
+        parameters = shlex.split(str(source_config.get("parameters", "")))
+        if any(arg == "--db" or arg.startswith(("-d", "--db=")) for arg in parameters):
+            return None
+    return xref
 
 
 def _load_feature_details(
@@ -509,6 +539,7 @@ def _finalize_annotations(
     hits["qseq"] = hits.apply(_orient_query_sequence, axis=1)
     hits["name"] = hits["name"].fillna(hits["sseqid"])
     hits["blurb"] = hits["blurb"].fillna("")
+    hits["db_xref"] = hits.get("db_xref", None)
     # Return the canonical schema only: this drops the internal qseqid batch-routing
     # id the adapters carry and pins column order, so the hit and no-hit paths match.
     return hits[ANNOTATION_COLUMNS]
