@@ -143,6 +143,7 @@ knows more about the feature than the database does, a little extra context:
 
 | qualifier                              | meaning                                                                         |
 | -------------------------------------- | ------------------------------------------------------------------------------- |
+| `/db_xref`                              | the matched entry, as `UniProtKB/Swiss-Prot:P00374` or `RFAM:RF00001` (bundled Swiss-Prot and Rfam indexes only) |
 | `/subject_start`, `/subject_end`        | nucleotide-equivalent bounds of the matched part of the database entry           |
 | `/btop`                                 | the search tool's compact alignment traceback (BLAST/DIAMOND only)               |
 | `/structure`                            | the consensus secondary structure in WUSS notation (Rfam only)                   |

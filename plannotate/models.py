@@ -39,7 +39,7 @@ _COLUMN_TO_FIELD = {
 }
 # Fields with dataclass defaults; absent columns fall back to those defaults. This is
 # what lets a CSV written by an older release still round-trip through Feature.
-_OPTIONAL_FIELDS = {"qstart_dup", "qend_dup", "btop", "structure"}
+_OPTIONAL_FIELDS = {"qstart_dup", "qend_dup", "btop", "structure", "db_xref"}
 # Biopython's placeholders for a SeqRecord created without a name or an id.
 UNKNOWN_RECORD_NAME = "<unknown name>"
 UNKNOWN_RECORD_ID = "<unknown id>"
@@ -117,6 +117,7 @@ class Feature:
     qend_dup: int | None = None
     btop: str = ""
     structure: str = ""
+    db_xref: str | None = None
 
     def __post_init__(self) -> None:
         if self.qstart_dup is None:
@@ -135,6 +136,8 @@ class Feature:
         self.structure = (
             "" if pd.isna(self.structure) else "".join(str(self.structure).split())
         )
+
+        self.db_xref = None if pd.isna(self.db_xref) else self.db_xref
 
     @property
     def is_forward_strand(self) -> bool:
@@ -190,6 +193,8 @@ class Feature:
                 "other": feature_type,
             }
         )
+        if self.db_xref:
+            qualifiers["db_xref"] = self.db_xref
         # The subject range says which part of the database entry was matched. Search
         # adapters normalize it to nucleotide-equivalent coordinates, including for
         # translated DIAMOND hits, so partial-hit geometry is comparable by source.

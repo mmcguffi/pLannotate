@@ -2,12 +2,15 @@
 
 import inspect
 import os
+from io import StringIO
 from typing import Any, cast
 
 import pandas as pd
 import pytest
+import yaml
+from Bio import SeqIO
 
-from plannotate import annotate
+from plannotate import Construct, annotate
 
 
 def test_removed_detailed_position_is_not_reused_by_annotate_api():
@@ -348,6 +351,94 @@ def test_enrich_hits_preserves_inline_rfam_metadata():
     assert row["name"] == "RNAI"
     assert row["type"] == "ncRNA"
     assert row["blurb"] == "ColE1 antisense regulator"
+
+
+@pytest.mark.parametrize(
+    ("source", "method", "location", "parameters", "sseqid", "expected"),
+    [
+        (
+            "swissprot",
+            "diamond",
+            "Default",
+            [],
+            "P00374",
+            "UniProtKB/Swiss-Prot:P00374",
+        ),
+        (
+            "swissprot",
+            "diamond",
+            "Default",
+            [],
+            "A0A023GPI8",
+            "UniProtKB/Swiss-Prot:A0A023GPI8",
+        ),
+        ("Rfam", "infernal", "Default", [], "RF00001", "RFAM:RF00001"),
+        ("Rfam", "infernal", "Default", [], "5S rRNA", None),
+        ("swissprot", "blastn", "custom", [], "P00374", None),
+        ("swissprot", "blastn", "Default", [], "P00374", None),
+        ("swissprot", "diamond", "custom", [], "P00374", None),
+        ("swissprot", "diamond", "Default", ["--db custom"], "P00374", None),
+        ("swissprot", "diamond", "Default", ["-dcustom"], "P00374", None),
+        ("Rfam", "infernal", "custom", [], "RF00001", None),
+    ],
+)
+def test_genbank_db_xref_requires_a_packaged_search_index(
+    monkeypatch, tmp_path, source, method, location, parameters, sseqid, expected
+):
+    config = tmp_path / "databases.yml"
+    config.write_text(
+        yaml.safe_dump(
+            {
+                source: {
+                    "location": location,
+                    "method": method,
+                    "priority": 1,
+                    "details": {"location": None},
+                    "parameters": parameters,
+                }
+            }
+        )
+    )
+    sequence = "ACGT" * 15
+
+    def fake_search(queries, _config, *, threads):
+        return pd.DataFrame(
+            [
+                {
+                    "qseqid": query_id,
+                    "sseqid": sseqid,
+                    "qstart": 1,
+                    "qend": len(query),
+                    "sstart": 1,
+                    "send": len(query),
+                    "sframe": 1,
+                    "evalue": 1e-9,
+                    "qseq": query,
+                    "length": len(query),
+                    "slen": len(query),
+                    "pident": 100.0,
+                    "qlen": len(query),
+                    "btop": "",
+                    "structure": "",
+                    "sequence_identity": method != "infernal",
+                }
+                for query_id, query in queries.items()
+            ]
+        )
+
+    monkeypatch.setattr(annotate, "run_tool", fake_search)
+    construct = Construct(sequence, linear=True, db_options=config)
+    [batched] = Construct.annotate_batch(
+        [("query", sequence, None)], linear=True, db_options=config
+    )
+
+    for result in (construct, batched):
+        record = SeqIO.read(StringIO(result.to_genbank()), "genbank")
+        [feature] = record.features
+        assert feature.qualifiers["database"] == [source]
+        assert feature.qualifiers.get("db_xref") == (
+            [expected] if expected is not None else None
+        )
 
 
 def test_circular_search_query_doubles_sequence():

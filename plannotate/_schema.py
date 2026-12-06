@@ -56,6 +56,7 @@ ANNOTATION_COLUMNS = [
     "fragment",
     "btop",
     "structure",
+    "db_xref",
 ]
 
 CSV_COLUMNS = [

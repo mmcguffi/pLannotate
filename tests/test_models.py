@@ -182,6 +182,13 @@ def test_seqfeature_reports_the_matched_subject_range_and_traceback():
     assert qualifiers["btop"] == "50AG49"
 
 
+def test_feature_does_not_infer_db_xref_from_an_older_annotation_row():
+    row = _feature(database="swissprot", sseqid="P00374").to_dict()
+    row.pop("db_xref")
+
+    assert "db_xref" not in Feature.from_dict(row).seqfeature.qualifiers
+
+
 def test_seqfeature_omits_an_empty_traceback():
     # Infernal reports covariance-model hits with no base-by-base traceback
     assert "btop" not in _feature(btop="").seqfeature.qualifiers
